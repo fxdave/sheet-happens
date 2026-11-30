@@ -25,6 +25,7 @@ import { Button } from "@/src/components/ui/Button";
 import { usePickerLabels } from "@/src/i18n/picker-labels";
 import { type DurationDisplayFormat } from "@/src/lib/formatting";
 import { useOverlayParam } from "@/src/lib/use-overlay-param";
+import { useResourceSaver } from "@/src/lib/use-resource-saver";
 import { cn } from "@/src/lib/utils";
 import type {
   MemberMonthCalendar,
@@ -102,10 +103,12 @@ type TimePageClientProps = {
 };
 
 export function TimePageClient({ data, durationDisplayFormat }: TimePageClientProps) {
+  const resourceSaver = useResourceSaver();
+
   return (
     <DurationDisplayContext.Provider value={durationDisplayFormat}>
       {/* The placeholder Weeks/Months bodies still animate their rows; no layout morphing. */}
-      <MotionConfig reducedMotion="user">
+      <MotionConfig reducedMotion={resourceSaver ? "always" : "user"}>
         <LazyMotion strict features={loadMotionFeatures}>
           <TimePageContent data={data} />
         </LazyMotion>
