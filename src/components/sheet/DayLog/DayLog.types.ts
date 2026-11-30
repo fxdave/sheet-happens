@@ -29,6 +29,8 @@ export type DayLogDay = {
   weekend: boolean;
   locked: boolean;
   onLeave: boolean;
+  /** After today. Only a day that already holds entries is listed; it takes no new one. */
+  future?: boolean;
   totalMinutes: number;
   entries: DayLogEntry[];
 };

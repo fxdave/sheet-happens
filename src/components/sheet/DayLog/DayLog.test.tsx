@@ -49,6 +49,35 @@ describe("DayLog", () => {
     expect(screen.getByRole("region", { name: "Tuesday, November 10, 2026, Today" })).toBeVisible();
   });
 
+  it("offers no add button on a future day, while its entries stay editable", async () => {
+    const user = userEvent.setup();
+    const [first, ...rest] = dayLogWeeks;
+    const source = first!.days.find((item) => item.entries.length > 0)!;
+    const future = {
+      ...source,
+      isoDate: "2026-11-13",
+      label: "Fri, Nov 13",
+      fullLabel: "Friday, November 13, 2026",
+      today: false,
+      weekend: false,
+      future: true,
+      entries: source.entries.slice(0, 1),
+    };
+    const handlers = renderLog({
+      weeks: [{ ...first!, days: [future, ...first!.days] }, ...rest],
+    });
+
+    const friday = screen.getByRole("region", { name: "Friday, November 13, 2026" });
+    expect(
+      within(friday).queryByRole("button", { name: dayLogLabels.addEntry(future) }),
+    ).toBeNull();
+
+    await user.click(
+      within(friday).getByRole("button", { name: dayLogLabels.edit(future.entries[0]!) }),
+    );
+    expect(handlers.onEditEntry).toHaveBeenCalledWith(future.entries[0]);
+  });
+
   it("collapses an empty weekend, warns on an empty workday and says when a day is leave", () => {
     renderLog();
 

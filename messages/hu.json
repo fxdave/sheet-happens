@@ -2448,6 +2448,7 @@
       "entryLocked": "Ez a bejegyzés beküldött timesheet miatt zárolt.",
       "periodLocked": "Ez az időszak beküldött timesheet miatt zárolt.",
       "dayOnLeave": "Ezen a napon szabadságon vagy, ezért nem rögzíthetsz rá időt.",
+      "dateInFuture": "Időt csak a mai vagy egy korábbi napra rögzíthetsz.",
       "weekTouchesLockedPeriod": "Ez a hét zárolt időszakot érint.",
       "inactiveWeekHasEntries": "Töröld a hét bejegyzéseit, mielőtt inaktívnak jelölöd a projektet.",
       "stopTimerFirst": "Új időmérő indítása előtt állítsd le a futó időmérőt.",

@@ -656,6 +656,7 @@ function TimePageContent({ data }: { data: TimePageData }) {
         <EntryModal
           state={entryModal.state}
           week={entryModal.scope}
+          todayIso={frame.todayIso}
           projects={trackedProjects}
           suggestions={descriptionSuggestions}
           onClose={() => setEntryModal(null)}

@@ -177,6 +177,8 @@ export type TimeEntryMutationInput = {
   description: string;
   source?: Extract<TimeEntrySource, "GRID" | "FORM" | "MCP">;
   requestMetadata?: TimeTrackingRequestMetadata;
+  /** The clock the future-date rule reads; tests pin it. */
+  now?: Date;
 };
 
 export type TimeEntryUpdateInput = Partial<
@@ -195,6 +197,7 @@ export type TimeEntryUpdateInput = Partial<
   actorMemberId: string;
   timeEntryId: string;
   requestMetadata?: TimeTrackingRequestMetadata;
+  now?: Date;
 };
 
 export type TimeEntryDeleteInput = {
@@ -202,6 +205,8 @@ export type TimeEntryDeleteInput = {
   actorMemberId: string;
   timeEntryId: string;
   requestMetadata?: TimeTrackingRequestMetadata;
+  /** Read by a restore only, for the future-date rule. */
+  now?: Date;
 };
 
 export type TimeEntryRestoreInput = TimeEntryDeleteInput;
@@ -264,6 +269,7 @@ export type DeleteTimeEntryDraftInput = {
 
 type TimeTrackingDeps = {
   db?: typeof prisma;
+  now?: Date;
 };
 
 type AssignmentForMutation = {
@@ -338,6 +344,7 @@ export type TimeTrackingErrorCode =
   | "PERIOD_LOCKED"
   | "WEEK_LOCKED"
   | "DAY_ON_LEAVE"
+  | "DATE_IN_FUTURE"
   | "PROJECT_REQUIRED"
   | "PROJECT_NOT_AVAILABLE"
   | "PROJECT_NOT_ASSIGNED_FOR_WEEK"
@@ -638,6 +645,8 @@ export async function createTimeEntry(input: TimeEntryMutationInput) {
   const normalized = normalizeTimeEntryMutationBase(input);
 
   return prisma.$transaction(async (tx) => {
+    const timezone = await getMemberTimezone(tx, input.memberId);
+    assertDateNotInFuture(normalized.localDate, timezone, input.now);
     await assertDateOpen(tx, input.memberId, normalized.localDate);
     await assertDateNotOnLeave(tx, input.memberId, normalized.localDate);
     const assignment = await findAssignmentForDate(tx, {
@@ -645,7 +654,6 @@ export async function createTimeEntry(input: TimeEntryMutationInput) {
       projectId: normalized.projectId,
       localDate: normalized.localDate,
     });
-    const timezone = await getMemberTimezone(tx, input.memberId);
     const timing = normalizeTimeEntryTiming({
       localDate: normalized.localDate,
       timezone,
@@ -774,8 +782,11 @@ export async function updateTimeEntry(input: TimeEntryUpdateInput) {
         };
 
     await assertDateOpen(tx, input.memberId, nextLocalDate);
-    // Only a move onto a leave day is refused; an entry already on that day stays editable.
+    /* Only a move onto a leave day or a future day is refused. An entry already there stays
+       editable, which is how a future-dated entry from before the rule gets corrected or moved
+       back. */
     if (nextLocalDate.getTime() !== normalizeDateOnly(current.localDate).getTime()) {
+      assertDateNotInFuture(nextLocalDate, await getMemberTimezone(tx, input.memberId), input.now);
       await assertDateNotOnLeave(tx, input.memberId, nextLocalDate);
     }
     await assertDailyTotalWithinHardLimit(tx, {
@@ -925,7 +936,8 @@ export async function deleteTimeEntry(input: TimeEntryDeleteInput) {
  *
  * Re-validated as if the entry were being created now, because the world may have moved in the
  * meantime: the month may have been submitted, the assignment may have switched to declared hours,
- * and the day may have filled up past the hard limit with another entry. Each of those refuses the
+ * and the day may have filled up past the hard limit with another entry. A deleted entry on a
+ * future day — one that predates the future-date rule — is refused for the same reason. Each of those refuses the
  * restore with the same message the create would have given.
  */
 export async function restoreTimeEntry(input: TimeEntryRestoreInput) {
@@ -960,6 +972,11 @@ export async function restoreTimeEntry(input: TimeEntryRestoreInput) {
       throw new TimeTrackingError("This entry is locked by a submitted timesheet.", "ENTRY_LOCKED");
     }
 
+    assertDateNotInFuture(
+      current.localDate,
+      await getMemberTimezone(tx, input.memberId),
+      input.now,
+    );
     await assertDateOpen(tx, input.memberId, current.localDate);
     await assertDateNotOnLeave(tx, input.memberId, current.localDate);
     await assertAssignmentStillTracked(tx, current.projectAssignmentId);
@@ -1254,6 +1271,7 @@ export async function copyPreviousDayEntries(
     auditAction: "time_entries.copy_previous_day",
     requestMetadata: input.requestMetadata,
     db: deps.db,
+    now: deps.now,
   });
 }
 
@@ -1272,6 +1290,7 @@ export async function duplicatePreviousWeek(
     auditAction: "time_entries.duplicate_previous_week",
     requestMetadata: input.requestMetadata,
     db: deps.db,
+    now: deps.now,
   });
 }
 
@@ -1440,6 +1459,7 @@ async function copyEntriesByDateShift(input: {
   auditAction: string;
   requestMetadata?: TimeTrackingRequestMetadata;
   db?: typeof prisma;
+  now?: Date;
 }): Promise<CopyTimeEntriesResult> {
   const db = input.db ?? prisma;
   const sourceStartDate = normalizeDateOnly(input.sourceStartDate);
@@ -1484,6 +1504,7 @@ async function copyEntriesByDateShift(input: {
     }
 
     const timezone = await getMemberTimezone(tx, input.memberId);
+    const todayIso = getTodayIsoInTimezone(timezone, input.now);
     const targetDates = unique(
       sourceEntries.map((entry) => formatDateOnly(addDays(entry.localDate, input.dayShift))),
     );
@@ -1538,6 +1559,8 @@ async function copyEntriesByDateShift(input: {
       const targetDateIso = formatDateOnly(targetDate);
 
       if (
+        // A copy never lands on a future day; like a leave day it is skipped, not an error.
+        targetDateIso > todayIso ||
         leaveDates.has(targetDateIso) ||
         occupiedTargetCells.has(copiedEntryCellKey(sourceEntry.projectId, targetDateIso))
       ) {
@@ -1761,6 +1784,17 @@ async function assertDateOpen(tx: TimeTrackingTransaction, memberId: string, loc
 
   if (lockedPeriod) {
     throw new TimeTrackingError("This period is locked by a submitted timesheet.", "PERIOD_LOCKED");
+  }
+}
+
+/**
+ * Time is logged for work that has happened, so a day after today — today in the member's own
+ * timezone — takes no entry. Enforced here rather than in a form so the web app, MCP and anything
+ * later all meet the same rule.
+ */
+function assertDateNotInFuture(localDate: Date, timezone: string, now?: Date) {
+  if (formatDateOnly(localDate) > getTodayIsoInTimezone(timezone, now)) {
+    throw new TimeTrackingError("Time cannot be logged on a future date.", "DATE_IN_FUTURE");
   }
 }
 

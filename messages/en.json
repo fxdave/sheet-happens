@@ -2448,6 +2448,7 @@
       "entryLocked": "This entry is locked by a submitted timesheet.",
       "periodLocked": "This period is locked by a submitted timesheet.",
       "dayOnLeave": "You are on leave this day, so no time can be logged on it.",
+      "dateInFuture": "Time can only be logged for today or earlier.",
       "weekTouchesLockedPeriod": "This week touches a locked period.",
       "inactiveWeekHasEntries": "Remove this week's entries before marking the project inactive.",
       "stopTimerFirst": "Stop the running timer before starting another one.",

@@ -22,6 +22,8 @@ import {
 } from "./time-entries";
 import type { DescriptionSuggestion } from "./description-suggestions";
 
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
 /** How many ISO weeks one page of the day log covers. */
 export const TIME_DAYS_PAGE_WEEKS = 2;
 
@@ -36,7 +38,7 @@ export type TimeDaysWeek = {
   weekEnd: string;
   isoWeek: number;
   totalMinutes: number;
-  /** Newest first, future days left out. */
+  /** Newest first. A future day is listed only when it already holds entries. */
   days: TimeDaysDay[];
 };
 
@@ -53,6 +55,10 @@ export type MemberTimeDays = {
   previousAnchor: string;
   nextAnchor: string | null;
   totalMinutes: number;
+  /**
+   * The window's weeks, newest first. On the page that holds today they are preceded by any later
+   * week that still holds entries — see {@link getMemberTimeDays}.
+   */
   weeks: TimeDaysWeek[];
   /** Whether anything was logged before `rangeStart`, which is what keeps the scroll going. */
   hasEarlier: boolean;
@@ -67,6 +73,12 @@ export type MemberTimeDays = {
 /**
  * The day log behind `/time?view=days`: `weeks` ISO weeks ending with the week that holds
  * `endDay` (default today), newest first, each with its days newest first.
+ *
+ * A future date no longer takes an entry (`DATE_IN_FUTURE`), but entries logged ahead before that
+ * rule still exist and still count toward their month. So the page that holds today also carries
+ * every later day with entries on it — in this week or a later one — which is the only place they
+ * can be corrected, moved back or deleted. `rangeStart`/`rangeEnd` keep describing the window
+ * itself.
  */
 export async function getMemberTimeDays(input: {
   memberId: string;
@@ -84,9 +96,10 @@ export async function getMemberTimeDays(input: {
   const firstWeekStart = addDays(lastWeekStart, -7 * (weekCount - 1));
   const rangeEnd = getWeekEnd(lastWeekStart);
 
-  const [context, entries, earlier] = await Promise.all([
-    loadTrackingRangeContext({ member, from: firstWeekStart, to: rangeEnd }),
-    loadRangeEntries({ memberId: member.id, from: firstWeekStart, to: rangeEnd }),
+  const thisWeek = getMonday(today);
+  const holdsToday = lastWeekStart >= thisWeek;
+
+  const [earlier, latestAhead] = await Promise.all([
     prisma.timeEntry.findFirst({
       where: {
         memberId: member.id,
@@ -96,10 +109,31 @@ export async function getMemberTimeDays(input: {
       },
       select: { id: true },
     }),
+    holdsToday
+      ? prisma.timeEntry.findFirst({
+          where: {
+            memberId: member.id,
+            deletedAt: null,
+            source: { not: "DECLARED" },
+            localDate: { gt: rangeEnd },
+          },
+          orderBy: { localDate: "desc" },
+          select: { localDate: true },
+        })
+      : null,
+  ]);
+  const aheadWeekCount = latestAhead
+    ? Math.round((getMonday(latestAhead.localDate).getTime() - lastWeekStart.getTime()) / WEEK_MS)
+    : 0;
+  const loadEnd = addDays(rangeEnd, 7 * aheadWeekCount);
+
+  const [context, entries] = await Promise.all([
+    loadTrackingRangeContext({ member, from: firstWeekStart, to: loadEnd }),
+    loadRangeEntries({ memberId: member.id, from: firstWeekStart, to: loadEnd }),
   ]);
 
-  const weekStarts = Array.from({ length: weekCount }, (_, index) =>
-    addDays(lastWeekStart, -7 * index),
+  const weekStarts = Array.from({ length: weekCount + aheadWeekCount }, (_, index) =>
+    addDays(lastWeekStart, 7 * (aheadWeekCount - index)),
   );
   const weeks = buildTimeDaysWeeks({
     weekStarts,
@@ -108,8 +142,7 @@ export async function getMemberTimeDays(input: {
     leaveDates: context.leaveDates,
     entries,
   });
-  const thisWeek = getMonday(today);
-  const nextAnchor = lastWeekStart >= thisWeek ? null : addDays(anchor, 7 * weekCount);
+  const nextAnchor = holdsToday ? null : addDays(anchor, 7 * weekCount);
 
   return {
     memberId: member.id,
@@ -133,7 +166,10 @@ export async function getMemberTimeDays(input: {
   };
 }
 
-/** The pure half: weeks and days newest first, future days dropped, entries grouped per day. */
+/**
+ * The pure half: weeks and days newest first, entries grouped per day. A future day is kept only
+ * when it holds entries, and a week left with no day at all is dropped.
+ */
 export function buildTimeDaysWeeks(input: {
   weekStarts: readonly Date[];
   todayIso: string;
@@ -156,7 +192,7 @@ export function buildTimeDaysWeeks(input: {
         lockedMonthStarts: input.lockedMonthStarts,
         leaveDates: input.leaveDates,
       })
-        .filter((day) => day.state !== "future")
+        .filter((day) => day.state !== "future" || entriesByDay.has(day.isoDate))
         .reverse()
         .map((day): TimeDaysDay => {
           const dayEntries = sortNewestFirst(entriesByDay.get(day.isoDate) ?? []);
@@ -176,7 +212,8 @@ export function buildTimeDaysWeeks(input: {
         totalMinutes: days.reduce((sum, day) => sum + day.totalMinutes, 0),
         days,
       };
-    });
+    })
+    .filter((week) => week.days.length > 0);
 }
 
 /** Input order is creation order; reversing it first keeps duration-only entries newest first. */

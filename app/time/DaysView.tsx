@@ -172,6 +172,7 @@ export function DaysView({ days, actions }: DaysViewProps) {
       label: formatDayCardLabel(day.isoDate, locale),
       fullLabel: formatDateLabel(day.isoDate, locale, { style: "full" }),
       today: day.state === "today",
+      future: day.state === "future",
       weekend: isWeekendIso(day.isoDate),
       locked: day.locked,
       onLeave: day.onLeave,

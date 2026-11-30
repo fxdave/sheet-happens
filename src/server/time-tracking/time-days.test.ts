@@ -67,31 +67,55 @@ describe("buildTimeDaysWeeks", () => {
       entry({ id: "mon-b", localDate: "2026-11-09", durationMinutes: 30 }),
       entry({ id: "mon-c", localDate: "2026-11-09", startTime: "13:00", durationMinutes: 120 }),
       entry({ id: "wed", localDate: "2026-11-04", durationMinutes: 240 }),
-      // Future entries are allowed, but the log has no row for their day.
+      // Logged ahead before future dates were refused: its day stays in the log so it can be fixed.
       entry({ id: "future", localDate: "2026-11-12", durationMinutes: 60 }),
     ],
   });
 
-  it("orders weeks and days newest first and drops future days", () => {
+  it("orders weeks and days newest first and drops future days that hold nothing", () => {
     expect(weeks.map((week) => week.weekStart)).toEqual(["2026-11-09", "2026-11-02"]);
-    expect(weeks[0]?.days.map((day) => day.isoDate)).toEqual(["2026-11-10", "2026-11-09"]);
+    expect(weeks[0]?.days.map((day) => day.isoDate)).toEqual([
+      "2026-11-12",
+      "2026-11-10",
+      "2026-11-09",
+    ]);
     expect(weeks[1]?.days).toHaveLength(7);
     expect(weeks[1]?.days[0]?.isoDate).toBe("2026-11-08");
   });
 
   it("numbers the weeks and totals days and weeks", () => {
     expect(weeks.map((week) => week.isoWeek)).toEqual([46, 45]);
-    expect(weeks[0]?.totalMinutes).toBe(240);
+    expect(weeks[0]?.totalMinutes).toBe(300);
     expect(weeks[1]?.totalMinutes).toBe(240);
-    expect(weeks[0]?.days[1]?.totalMinutes).toBe(240);
+    expect(weeks[0]?.days[2]?.totalMinutes).toBe(240);
+  });
+
+  it("keeps an entry on a future day of the current week, flagged and counted", () => {
+    const thursday = weeks[0]?.days[0];
+
+    expect(thursday).toMatchObject({ isoDate: "2026-11-12", state: "future", totalMinutes: 60 });
+    expect(thursday?.entries.map((item) => item.id)).toEqual(["future"]);
+  });
+
+  it("drops a week that lies wholly ahead and holds nothing", () => {
+    const built = buildTimeDaysWeeks({
+      weekStarts: [dateOnly("2026-11-09"), dateOnly("2026-11-16"), dateOnly("2026-11-23")],
+      todayIso: "2026-11-10",
+      lockedMonthStarts: new Set(),
+      leaveDates: new Set(),
+      entries: [entry({ id: "ahead", localDate: "2026-11-25" })],
+    });
+
+    expect(built.map((week) => week.weekStart)).toEqual(["2026-11-23", "2026-11-09"]);
+    expect(built[0]?.days.map((day) => day.isoDate)).toEqual(["2026-11-25"]);
   });
 
   it("sorts a day's entries by start time, newest first, with duration-only entries last", () => {
-    expect(weeks[0]?.days[1]?.entries.map((item) => item.id)).toEqual(["mon-c", "mon-a", "mon-b"]);
+    expect(weeks[0]?.days[2]?.entries.map((item) => item.id)).toEqual(["mon-c", "mon-a", "mon-b"]);
   });
 
   it("carries the day flags", () => {
-    expect(weeks[0]?.days[0]?.state).toBe("today");
+    expect(weeks[0]?.days[1]?.state).toBe("today");
     expect(weeks[1]?.days.find((day) => day.isoDate === "2026-11-06")?.onLeave).toBe(true);
   });
 });
@@ -126,6 +150,39 @@ describe("getMemberTimeDays", () => {
     expect(days.previousAnchor).toBe("2026-10-27");
     expect(days.nextAnchor).toBeNull();
     expect(days.weeks.map((week) => week.isoWeek)).toEqual([46, 45]);
+  });
+
+  it("adds later weeks that still hold entries to the page that holds today", async () => {
+    timeEntryFindFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ localDate: dateOnly("2026-12-02") });
+
+    const days = await getMemberTimeDays({ memberId: "member-1", now: NOW });
+
+    expect(timeEntryFindFirst).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ localDate: { gt: dateOnly("2026-11-15") } }),
+        orderBy: { localDate: "desc" },
+      }),
+    );
+    // Entries are read up to the end of the week that holds 2 December...
+    expect(timeEntryFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          localDate: { gte: dateOnly("2026-11-02"), lte: dateOnly("2026-12-06") },
+        }),
+      }),
+    );
+    // ...while the window itself, which the picker and paging read, is unchanged.
+    expect(days.rangeStart).toBe("2026-11-02");
+    expect(days.rangeEnd).toBe("2026-11-15");
+    expect(days.nextAnchor).toBeNull();
+  });
+
+  it("does not look ahead from an earlier page", async () => {
+    await getMemberTimeDays({ memberId: "member-1", endDay: dateOnly("2026-10-20"), now: NOW });
+
+    expect(timeEntryFindFirst).toHaveBeenCalledTimes(1);
   });
 
   it("reads a future anchor as today", async () => {

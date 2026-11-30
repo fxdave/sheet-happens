@@ -189,7 +189,7 @@ function DayCard({
   const headingId = useId();
   const running = day.today ? runningTimer : null;
   const empty = day.entries.length === 0 && !running;
-  const closed = day.locked || day.onLeave;
+  const closed = day.locked || day.onLeave || Boolean(day.future);
   const collapsed = empty && day.weekend && !day.today && !day.onLeave;
 
   const addButton = closed ? null : (
