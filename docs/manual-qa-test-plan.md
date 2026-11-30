@@ -1729,17 +1729,21 @@ Expected result:
 ### Admin Bookkeeps Leave
 
 1. Sign in as `{ADMIN_EMAIL}` and open `https://{DOMAIN_NAME}/admin/leave`.
-2. Filter by month, by `{EMPLOYEE_EMAIL}`, by type and by processing status, then remove each filter chip.
-3. Tick the `Processed` checkbox on one row. Select two others and use `Mark as processed`, then
-   `Unmark` on one of them.
-4. Open a row: confirm the employee's note and sick note are visible and the `Processed` tick shows
+2. Without touching the filters, tick the `Processed` checkbox on one row.
+3. Filter by month, by `{EMPLOYEE_EMAIL}`, by type and by processing status, then remove each filter chip.
+4. With `Processing: All`, tick the `Processed` checkbox on one row. Select two others and use
+   `Mark as processed`, then `Unmark` on one of them.
+5. Open a row: confirm the employee's note and sick note are visible and the `Processed` tick shows
    who ticked it and when.
-5. Use `Edit` to move a leave into last month and change its type. Then `Delete` another leave
+6. Use `Edit` to move a leave into last month and change its type. Then `Delete` another leave
    and confirm.
-6. Switch to `Calendar`.
+7. Switch to `Calendar`.
 
 Expected result:
 
+- The list opens on `Not processed yet` only, with a `Processing: Not processed yet` chip. A
+  row ticked there drops out of the list once it is saved. Removing that chip, choosing `All`, or
+  `Clear filters` shows every leave, processed ones included.
 - The tick answers the click at once and survives a reload; the header counts the leave still
   waiting to be processed.
 - The employee never sees the processed state anywhere.
@@ -4289,6 +4293,21 @@ file=@{INVOICE_PDF_FILE}` answers `201`, and the admin review shows the invoice 
 - `/settings` → API tokens shows the base URL with a copy button, a Read the API guide link that
   opens that Help tab, and the OpenAPI link. After creating a token, the dialog shows a Try it curl
   command that already contains the new token and works when pasted into a terminal.
+
+## Resource Saver
+
+Settings → Preferences has a Resource saver switch for browsers that spend CPU on the animated
+background. It is stored in a cookie, so it applies to the browser it was set in, not the account.
+
+- Turning it on hides the drifting background shapes and grain at once, without a reload, and they
+  stay hidden on `/time`, `/dashboard` and the sign-in screen after navigating or reloading.
+- With it on, nothing on `/time` animates: changing scope or lens swaps the view instantly, and the
+  running-timer dot does not pulse. Spinners still appear while something loads.
+- With it on, an idle `/time` tab in Firefox stays near 0% CPU in the task manager; with it off the
+  same tab shows the background's steady cost.
+- Turning it off restores the background and animations; a second browser signed in as the same
+  member is unaffected either way.
+- The label and description read correctly in Hungarian and English, in both themes.
 
 ## Regression Checklist For Every Release
 
