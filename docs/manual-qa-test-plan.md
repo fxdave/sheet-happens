@@ -4231,7 +4231,8 @@ month level until their own redesigns land.
 ### Days
 
 - The log shows at least two ISO weeks: a week heading (`Week 46 · Nov 9 – 15`, total on the right),
-  then day cards newest first. Future days of the current week are not listed.
+  then day cards newest first. Future days of the current week are not listed, unless they already
+  hold an entry (see below).
 - A day card's header reads `Tue, Nov 10` (Hungarian: `nov. 10., kedd`), with a Today badge on
   today, the day total, a slim bar toward 8 h (amber past 8 h) and a `+` that opens the entry
   dialog on that date.
@@ -4259,6 +4260,18 @@ month level until their own redesigns land.
   from the period label jumps to the last fortnight of that month.
 - A member with a declared project sees one quiet line under the composer, "<Project> is declared
   monthly — see Months", and the link opens Months.
+- Time cannot be logged ahead: in the entry dialog — opened from `+`, from a row or from a restored
+  draft — the date picker's last selectable day is today, in the member's timezone, on every view.
+- A request that still names a later date is refused with "Time can only be logged for today or
+  earlier." (Hungarian: "Időt csak a mai vagy egy korábbi napra rögzíthetsz."), and nothing is
+  saved. Over MCP, `time_create_entry` and a `time_update_entry` that moves an entry to a later
+  date fail with `DATE_IN_FUTURE`.
+- An entry that was already dated after today (logged before this rule, or seeded) is still shown:
+  its day card appears above today, in a later week under that week's own heading if need be, and
+  the week and period totals include it, matching Weeks. That day has no `+`.
+- Such an entry can be edited without changing its date, moved to today or an earlier day, or
+  deleted. Moving it to another future day is refused, and Undo after deleting it is refused with
+  the same message.
 
 ### Phone (390 px)
 
