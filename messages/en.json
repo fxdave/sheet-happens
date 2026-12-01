@@ -1313,7 +1313,7 @@
     "resetTotpDialog": {
       "title": "Reset authenticator?",
       "titleNamed": "Reset authenticator for {name}?",
-      "description": "This removes authenticator-app verification and backup codes for the selected member, then revokes active sessions. They can sign in again with another allowed method and set up an authenticator app again from security settings.",
+      "description": "This removes authenticator-app verification and backup codes for the selected member, then revokes active sessions and personal access tokens. They can sign in again with another allowed method and set up an authenticator app again from security settings.",
       "warning": "Use this only when the member has lost authenticator access and their backup codes are not available."
     },
     "editDrawer": {

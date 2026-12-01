@@ -530,7 +530,39 @@ describe("member lifecycle services", () => {
     expect(result).toEqual({
       memberId: "member-1",
       revokedSessionCount: 2,
+      revokedApiTokenCount: 0,
     });
+  });
+
+  it.each([
+    ["revoking sessions", revokeMemberSessions],
+    ["resetting TOTP", resetMemberTotp],
+  ])("revokes the member's personal access tokens when %s", async (_label, action) => {
+    const now = new Date("2026-11-30T12:00:00.000Z");
+    const { db, tx } = createLifecycleDb({ revokedApiTokenCount: 2 });
+
+    const result = await action(
+      { memberId: "member-1", actorMemberId: "admin-1" },
+      {
+        db,
+        now: () => now,
+      },
+    );
+
+    expect(tx.apiToken.updateMany).toHaveBeenCalledWith({
+      where: { memberId: "member-1", revokedAt: null },
+      data: { revokedAt: now },
+    });
+    expect(tx.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          action: "member.api_tokens_revoked",
+          targetId: "member-1",
+          after: { reason: "admin_revoke", revokedApiTokens: 2 },
+        }),
+      }),
+    );
+    expect(result).toMatchObject({ revokedApiTokenCount: 2 });
   });
 
   it("resets linked member TOTP, revokes sessions, and audits without secrets", async () => {
@@ -586,6 +618,7 @@ describe("member lifecycle services", () => {
           after: {
             twoFactorEnabled: false,
             revokedSessionCount: 2,
+            revokedApiTokenCount: 0,
           },
         }),
       }),
@@ -594,6 +627,7 @@ describe("member lifecycle services", () => {
       memberId: "member-1",
       hadTotp: true,
       revokedSessionCount: 2,
+      revokedApiTokenCount: 0,
     });
   });
 

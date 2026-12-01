@@ -1313,7 +1313,7 @@
     "resetTotpDialog": {
       "title": "Authenticator visszaállítása?",
       "titleNamed": "{name} authenticatorának visszaállítása?",
-      "description": "Ez eltávolítja az authenticator-app ellenőrzést és a tartalék kódokat a kiválasztott tagnál, majd visszavonja az aktív munkameneteket. Ezután más engedélyezett móddal újra be tud jelentkezni, és újra beállíthat authenticator alkalmazást a biztonsági beállításokban.",
+      "description": "Ez eltávolítja az authenticator-app ellenőrzést és a tartalék kódokat a kiválasztott tagnál, majd visszavonja az aktív munkameneteket és személyes hozzáférési tokeneket. Ezután más engedélyezett móddal újra be tud jelentkezni, és újra beállíthat authenticator alkalmazást a biztonsági beállításokban.",
       "warning": "Csak akkor használd, ha a tag elvesztette az authenticator hozzáférést, és a tartalék kódjai sem elérhetők."
     },
     "editDrawer": {
