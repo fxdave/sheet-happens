@@ -69,7 +69,10 @@ ADMIN_REQUIRED`.
 
 Deactivating or deleting a member also revokes all of their tokens in the same transaction
 (`member.api_tokens_revoked` in the audit log), so a later reactivation does not bring old tokens
-back.
+back. The admin _Revoke sessions_ and _Reset authenticator_ actions do the same while leaving the
+member active: a token minted from a compromised session must not outlive that session, and an
+admin-scoped token, which could only be created behind an authenticator app, must not outlive the
+authenticator.
 
 ### Sessions and tokens do not mix
 
@@ -136,7 +139,8 @@ Messages are English and meant for developers; branch on `code`.
 - **Hours range:** at most 92 days per request (inclusive). Page through a longer period instead.
 - **Page size:** `limit` 1–200, default 100. Up to 50 `memberId` values per request.
 - **Invoice upload:** the same 10 MB PDF limit as the upload form. A larger `Content-Length` is
-  refused before the body is read.
+  refused before the body is read, and the body is counted as it streams in, so a chunked request
+  without `Content-Length` is cut off with `413` as soon as it passes the limit.
 
 ### Pagination
 

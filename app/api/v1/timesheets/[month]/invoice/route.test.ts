@@ -142,6 +142,35 @@ describe("POST /api/v1/timesheets/{month}/invoice", () => {
     expect(uploadContractorInvoice).not.toHaveBeenCalled();
   });
 
+  it("caps a body that declares no Content-Length while reading it", async () => {
+    let pulled = 0;
+    const chunk = new Uint8Array(1024 * 1024);
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += chunk.byteLength;
+        controller.enqueue(chunk);
+      },
+    });
+
+    const response = await POST(
+      new Request("http://localhost/api/v1/timesheets/2026-09/invoice", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer sh_pat_test",
+          "Content-Type": "multipart/form-data; boundary=x",
+        },
+        body: endless,
+        duplex: "half",
+      } as RequestInit),
+      { params: Promise.resolve({ month: "2026-09" }) },
+    );
+
+    expect(response.status).toBe(413);
+    expect((await response.json()).error.code).toBe("PAYLOAD_TOO_LARGE");
+    expect(pulled).toBeLessThan(13 * 1024 * 1024);
+    expect(uploadContractorInvoice).not.toHaveBeenCalled();
+  });
+
   it("refuses a file over the UI's 10 MB limit with 413", async () => {
     const big = new File([Buffer.alloc(10 * 1024 * 1024 + 1)], "big.pdf", {
       type: "application/pdf",

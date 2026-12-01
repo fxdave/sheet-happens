@@ -20,6 +20,7 @@ type UploadInvoiceRouteContext = { params: Promise<{ month: string }> };
 
 /** Room for the multipart boundaries and text fields around a maximum-size PDF. */
 const MULTIPART_OVERHEAD_BYTES = 64 * 1024;
+const MAX_BODY_BYTES = CONTRACTOR_INVOICE_MAX_BYTES + MULTIPART_OVERHEAD_BYTES;
 
 const fieldsSchema = contractorInvoiceFieldsSchema.extend({
   invoiceRole: contractorInvoiceFieldsSchema.shape.invoiceRole.optional(),
@@ -33,24 +34,18 @@ export async function POST(request: Request, { params }: UploadInvoiceRouteConte
 
     requireContractor(actor);
 
-    const declaredLength = Number(request.headers.get("content-length"));
+    const contentType = request.headers.get("content-type");
 
-    // Refused before the body is buffered; the file itself is checked again below.
-    if (declaredLength > CONTRACTOR_INVOICE_MAX_BYTES + MULTIPART_OVERHEAD_BYTES) {
-      throw tooLarge();
-    }
-
-    if (!request.headers.get("content-type")?.toLowerCase().startsWith("multipart/form-data")) {
+    if (!contentType?.toLowerCase().startsWith("multipart/form-data")) {
       throw new RestApiError(415, "UNSUPPORTED_MEDIA_TYPE", "Send multipart/form-data.");
     }
 
-    let form: FormData;
+    const declaredLength = Number(request.headers.get("content-length"));
 
-    try {
-      form = await request.formData();
-    } catch {
-      throw new RestApiError(400, "VALIDATION", "The multipart body could not be read.");
-    }
+    // Cheap early refusal when the client declares its size; the stream cap below is the real guard.
+    if (declaredLength > MAX_BODY_BYTES) throw tooLarge();
+
+    const form = await readCappedFormData(request, contentType);
 
     const parsed = fieldsSchema.safeParse({
       invoiceRole: textField(form, "invoiceRole"),
@@ -103,6 +98,52 @@ export async function POST(request: Request, { params }: UploadInvoiceRouteConte
       201,
     );
   });
+}
+
+/**
+ * Route handlers have no body limit of their own (the 12 MB cap applies to Server Actions only), and
+ * a chunked request carries no Content-Length. So the body is counted as it streams in and the
+ * request is refused the moment it passes the cap, before `formData()` can buffer it whole.
+ */
+async function readCappedFormData(request: Request, contentType: string) {
+  if (!request.body) {
+    throw new RestApiError(400, "VALIDATION", "The multipart body could not be read.");
+  }
+
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+
+  for (;;) {
+    const { done, value } = await reader.read();
+
+    if (done) break;
+
+    received += value.byteLength;
+
+    if (received > MAX_BODY_BYTES) {
+      await reader.cancel().catch(() => {});
+      throw tooLarge();
+    }
+
+    chunks.push(value);
+  }
+
+  const body = new Uint8Array(received);
+  let offset = 0;
+
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  try {
+    return await new Response(body, {
+      headers: { "content-type": contentType },
+    }).formData();
+  } catch {
+    throw new RestApiError(400, "VALIDATION", "The multipart body could not be read.");
+  }
 }
 
 function textField(form: FormData, name: string) {
