@@ -4266,6 +4266,13 @@ file=@{INVOICE_PDF_FILE}` answers `201`, and the admin review shows the invoice 
 - Calling `/api/v1/hours` from a signed-in browser tab (cookie only, no header) answers `401`.
 - Calling a browser route such as `/api/notifications` with only a bearer token answers `401`.
 - More than 120 calls a minute with one token answer `429` with a `Retry-After` header.
+- An admin's _Revoke sessions_ on a member also revokes that member's personal access tokens: their
+  next `/api/v1` call answers `401 TOKEN_REVOKED`, and the audit log shows
+  `member.api_tokens_revoked`. The same holds for _Reset authenticator_, whose dialog says so in
+  Hungarian and English.
+- An invoice upload streamed without `Content-Length` — `curl` with
+  `-H "Transfer-Encoding: chunked"` and a `file` over 10 MB — answers `413 PAYLOAD_TOO_LARGE`
+  without the server buffering the whole body.
 
 ### Timesheet status over the API
 
